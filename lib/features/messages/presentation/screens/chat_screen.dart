@@ -3,6 +3,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/message_service.dart';
 import '../../../../core/storage/secure_storage.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/utils/app_logger.dart';
 import 'dart:async';
 import '../../../../core/services/websocket_service.dart';
 
@@ -32,10 +34,14 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> _messages = [];
   bool _isLoading = true;
   bool _isTyping = false;
+  bool _otherTyping = false;
+  bool _otherOnline = false;
   String? _currentProfileId;
   String? _conversationId;
   StreamSubscription? _messageSub;
   StreamSubscription? _typingSub;
+  StreamSubscription? _presenceSub;
+  Timer? _typingClearTimer;
 
   @override
   void initState() {
@@ -46,46 +52,56 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_isTyping != isTypingNow) {
         setState(() => _isTyping = isTypingNow);
         if (_conversationId != null) {
-          WebSocketService().sendTypingIndicator(_conversationId!, isTypingNow);
-        }
-      }
-    });
-    
-    _messageSub = WebSocketService().messageStream.listen((data) {
-      if (!mounted) return;
-      if (data['type'] == 'new_message' && data['conversation_id'] == _conversationId) {
-        // Only add if not from current user (outgoing messages are added optimistically)
-        if (data['sender_profile_id'] != _currentProfileId) {
-          setState(() {
-            _messages.add({
-              'id': data['id'],
-              'content': data['content'],
-              'sender_profile_id': data['sender_profile_id'],
-              'created_at': data['created_at'],
-            });
-          });
-          WebSocketService().sendReadReceipt(data['id'], _conversationId!);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (_scrollController.hasClients) {
-              _scrollController.animateTo(
-                _scrollController.position.maxScrollExtent,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOut,
-              );
-            }
-          });
+          WebSocketService().sendTyping(_conversationId!, widget.otherProfileId, isTypingNow);
         }
       }
     });
 
-    _typingSub = WebSocketService().typingStream.listen((data) {
+    _messageSub = WebSocketService().messageStream.listen((event) {
       if (!mounted) return;
-      if (data['conversation_id'] == _conversationId && data['sender_profile_id'] != _currentProfileId) {
-        // You could show a typing indicator UI here based on data['is_typing']
+      final isThisConversation = event['conversation_id'] == _conversationId;
+      if (!isThisConversation) return;
+      if (event['type'] == 'new_message' && event['sender_profile_id'] != _currentProfileId) {
+        setState(() => _otherTyping = false);
+        _loadMessages(); // refetch - the event is just a trigger
+        _messageService.markMessagesAsRead(_conversationId!);
+      }
+    });
+
+    _typingSub = WebSocketService().typingStream.listen((event) {
+      if (!mounted) return;
+      if (event['conversation_id'] != _conversationId) return;
+      if (event['profile_id'] == _currentProfileId) return;
+      final isTyping = event['is_typing'] == true;
+      setState(() => _otherTyping = isTyping);
+      _typingClearTimer?.cancel();
+      if (isTyping) {
+        _typingClearTimer = Timer(const Duration(seconds: 5), () {
+          if (mounted) setState(() => _otherTyping = false);
+        });
+      }
+    });
+
+    _presenceSub = WebSocketService().presenceStream.listen((event) {
+      if (!mounted) return;
+      if (event['profile_id'] == widget.otherProfileId) {
+        setState(() => _otherOnline = event['is_online'] == true || event['type'] == 'online');
       }
     });
 
     _loadMessages();
+    _refreshPresence();
+  }
+
+  Future<void> _refreshPresence() async {
+    try {
+      final res = await ApiClient().dio.get('/ws/online/${widget.otherProfileId}');
+      if (mounted && res.data is Map) {
+        setState(() => _otherOnline = res.data['is_online'] == true);
+      }
+    } catch (e) {
+      AppLog.d('presence check failed: $e');
+    }
   }
 
   Future<void> _loadMessages() async {
@@ -171,6 +187,8 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _messageSub?.cancel();
     _typingSub?.cancel();
+    _presenceSub?.cancel();
+    _typingClearTimer?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -259,9 +277,19 @@ class _ChatScreenState extends State<ChatScreen> {
           icon: const Icon(Icons.arrow_back_ios, color: Colors.black, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          widget.otherProfileName,
-          style: const TextStyle(color: Colors.black, fontSize: 18, fontWeight: FontWeight.bold),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.otherProfileName,
+              style: const TextStyle(color: Colors.black, fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            if (_otherTyping)
+              const Text('typing…', style: TextStyle(color: AppColors.primaryBlue, fontSize: 12))
+            else if (_otherOnline)
+              const Text('Online', style: TextStyle(color: Colors.green, fontSize: 12)),
+          ],
         ),
         actions: [
           PopupMenuButton<String>(
@@ -350,19 +378,20 @@ class _ChatScreenState extends State<ChatScreen> {
                   ? CachedNetworkImageProvider(widget.otherProfileAvatarUrl!)
                   : const AssetImage('assets/images/logo.png') as ImageProvider,
             ),
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: Colors.green,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+            if (_otherOnline)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
         const SizedBox(width: 12),

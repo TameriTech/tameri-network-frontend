@@ -100,18 +100,10 @@ class _HomeScreenState extends State<HomeScreen> {
       debugPrint('Error playing sound: $e');
     }
 
-    String title = "New Notification";
-    
-    if (event['type'] == 'post_liked') {
-      title = "Someone liked your post!";
-    } else if (event['type'] == 'comment_added') {
-      title = "Someone commented on your post!";
-    } else if (event['type'] == 'post_reposted') {
-      title = "Someone reposted your post!";
-    } else if (event['type'] == 'NOTIFICATION_NEW') {
-      title = "You have a new notification!";
-    }
-    
+    final title = (event['content'] as String?)?.trim().isNotEmpty == true
+        ? event['content'] as String
+        : 'You have a new notification';
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(title),
@@ -130,7 +122,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _scrollController.dispose();
     _notificationSub.cancel();
     _postSub.cancel();
-    WebSocketService().disconnect();
+    // Note: do NOT disconnect the socket here - it's a shared singleton that
+    // should live for the whole session. Only sign-out disconnects it.
     super.dispose();
   }
 

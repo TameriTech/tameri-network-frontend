@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../../features/messages/presentation/screens/messages_screen.dart';
 import '../../features/notifications/presentation/screens/notification_screen.dart';
 
 import '../services/notification_service.dart';
+import '../services/websocket_service.dart';
 
 class UniversalAppBarActions extends StatefulWidget {
   final String? notificationCount; // Kept for backward compatibility, but overrides with real count if possible
@@ -26,11 +29,21 @@ class UniversalAppBarActions extends StatefulWidget {
 class _UniversalAppBarActionsState extends State<UniversalAppBarActions> {
   final NotificationService _notificationService = NotificationService();
   String? _realNotificationCount;
+  StreamSubscription? _wsSub;
 
   @override
   void initState() {
     super.initState();
     _fetchUnreadCount();
+    if (widget.showNotifications) {
+      _wsSub = WebSocketService().notificationStream.listen((_) => _fetchUnreadCount());
+    }
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _fetchUnreadCount() async {

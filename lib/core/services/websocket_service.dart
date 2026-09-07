@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../network/api_constants.dart';
 import '../storage/secure_storage.dart';
 import '../utils/app_logger.dart';
 
-class WebSocketService {
+/// A single realtime connection to the websocket-service.
+///
+/// Every inbound frame is `{ "type": "...", "data": { ... } }`. We flatten it to
+/// `{ "type": "...", ...dataFields }` so screens can read `event['conversation_id']`
+/// directly instead of digging through `event['data']`.
+class WebSocketService with WidgetsBindingObserver {
   static final WebSocketService _instance = WebSocketService._internal();
   factory WebSocketService() => _instance;
   WebSocketService._internal();
@@ -18,13 +24,13 @@ class WebSocketService {
   bool _isConnected = false;
   bool _connecting = false;
   bool _manuallyDisconnected = false;
+  bool _observerAdded = false;
   int _attempt = 0;
   Timer? _reconnectTimer;
 
   static const _baseBackoff = Duration(seconds: 2);
   static const _maxBackoff = Duration(seconds: 60);
 
-  // Stream controllers to broadcast different events
   final _messageController = StreamController<Map<String, dynamic>>.broadcast();
   final _typingController = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationController = StreamController<Map<String, dynamic>>.broadcast();
@@ -33,7 +39,6 @@ class WebSocketService {
   final _walletController = StreamController<Map<String, dynamic>>.broadcast();
   final _verificationController = StreamController<Map<String, dynamic>>.broadcast();
 
-  // Expose streams
   Stream<Map<String, dynamic>> get messageStream => _messageController.stream;
   Stream<Map<String, dynamic>> get typingStream => _typingController.stream;
   Stream<Map<String, dynamic>> get notificationStream => _notificationController.stream;
@@ -43,6 +48,20 @@ class WebSocketService {
   Stream<Map<String, dynamic>> get verificationStream => _verificationController.stream;
 
   bool get isConnected => _isConnected;
+
+  /// Register once (from main) so the socket comes back when the app resumes.
+  void init() {
+    if (_observerAdded) return;
+    WidgetsBinding.instance.addObserver(this);
+    _observerAdded = true;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_isConnected) {
+      connect();
+    }
+  }
 
   Future<void> connect() async {
     if (_isConnected || _connecting) return;
@@ -56,12 +75,12 @@ class WebSocketService {
         return;
       }
 
-      // NOTE: token is passed as a query param because the backend currently
-      // reads it from Query(...). Move to a post-connect auth frame once the
-      // backend supports it (tokens in URLs leak to logs).
-      final wsUrl = '${ApiConstants.wsUrl}/ws?token=$token';
-      final channel = WebSocketChannel.connect(Uri.parse(wsUrl));
-      await channel.ready; // throws if the handshake fails
+      // Token in the query string: the backend reads it from Query(...). Move to
+      // a post-connect auth frame once the backend supports it.
+      final channel = WebSocketChannel.connect(
+        Uri.parse('${ApiConstants.wsUrl}/ws?token=$token'),
+      );
+      await channel.ready;
 
       _channel = channel;
       _isConnected = true;
@@ -78,7 +97,6 @@ class WebSocketService {
           }
         },
         onDone: () {
-          AppLog.w('WebSocket closed (code ${_channel?.closeCode})');
           _isConnected = false;
           _scheduleReconnect();
         },
@@ -102,69 +120,66 @@ class WebSocketService {
     if (_manuallyDisconnected) return;
     _reconnectTimer?.cancel();
 
-    final delayMs =
-        (_baseBackoff.inMilliseconds * (1 << _attempt)).clamp(0, _maxBackoff.inMilliseconds);
+    final delayMs = (_baseBackoff.inMilliseconds * (1 << _attempt))
+        .clamp(0, _maxBackoff.inMilliseconds);
     _attempt = (_attempt + 1).clamp(0, 10);
 
-    AppLog.d('WebSocket reconnecting in ${delayMs}ms');
     _reconnectTimer = Timer(Duration(milliseconds: delayMs), () async {
       if (_manuallyDisconnected || _isConnected) return;
-      // Don't reconnect if the user has since signed out.
-      if (await SecureStorage.getToken() == null) {
-        AppLog.w('WebSocket: signed out, abandoning reconnect');
-        return;
-      }
+      if (await SecureStorage.getToken() == null) return;
       await connect();
     });
   }
 
-  void _handleIncomingMessage(Map<String, dynamic> message) {
-    final type = message['type'];
+  void _handleIncomingMessage(Map<String, dynamic> raw) {
+    final type = raw['type'] as String?;
+    if (type == null) return;
+
+    final data = raw['data'];
+    final event = <String, dynamic>{
+      'type': type,
+      if (data is Map<String, dynamic>) ...data,
+    };
+
     switch (type) {
       case 'new_message':
       case 'message_read':
       case 'message_edited':
       case 'message_deleted':
-        _messageController.add(message);
+        _messageController.add(event);
         break;
       case 'typing':
-        _typingController.add(message);
+        _typingController.add(event);
         break;
-      case 'new_notification':
-        _notificationController.add(message);
+      case 'notification':
+        _notificationController.add(event);
         break;
       case 'post_liked':
       case 'post_commented':
-        _postController.add(message);
+      case 'post_reposted':
+        _postController.add(event);
         break;
       case 'wallet_updated':
-        _walletController.add(message);
+        _walletController.add(event);
         break;
       case 'verification_status':
-        _verificationController.add(message);
+        _verificationController.add(event);
         break;
       case 'online':
       case 'offline':
-        _presenceController.add(message);
+        _presenceController.add(event);
         break;
       default:
-        AppLog.d('WebSocket: unhandled message type: $type');
+        AppLog.d('WebSocket: unhandled type "$type"');
     }
   }
 
-  void sendTypingIndicator(String conversationId, bool isTyping) {
+  void sendTyping(String conversationId, String recipientId, bool isTyping) {
     _send({
       'type': 'typing',
       'conversation_id': conversationId,
+      'recipient_id': recipientId,
       'is_typing': isTyping,
-    });
-  }
-
-  void sendReadReceipt(String messageId, String conversationId) {
-    _send({
-      'type': 'read',
-      'message_id': messageId,
-      'conversation_id': conversationId,
     });
   }
 

@@ -67,7 +67,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     
     _verificationSub = WebSocketService().verificationStream.listen((event) {
       if (mounted) {
-        if (event['type'] == 'verification_status_updated' && _isOwner) {
+        if (event['type'] == 'verification_status' && _isOwner) {
           _loadProfile();
         }
       }

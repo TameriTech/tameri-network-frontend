@@ -10,6 +10,7 @@ import 'core/services/websocket_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: ".env");
+  WebSocketService().init(); // reconnect the realtime socket when the app resumes
   runApp(const TameriApp());
 }
 
