@@ -72,6 +72,10 @@ class ApiClient {
             final opts = e.requestOptions
               ..headers['Authorization'] = 'Bearer $newToken'
               ..extra['__retried__'] = true;
+            // A FormData body is single-use; rebuild it for the retry.
+            if (opts.data is FormData) {
+              opts.data = (opts.data as FormData).clone();
+            }
             final retryResponse = await dio.fetch(opts);
             return handler.resolve(retryResponse);
           } catch (retryErr) {

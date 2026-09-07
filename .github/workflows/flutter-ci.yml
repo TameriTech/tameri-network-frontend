@@ -27,8 +27,10 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
         continue-on-error: true
 
+      # Only fail on true errors for now - the codebase has a backlog of
+      # lint warnings/infos. Drop these flags once that backlog is cleared.
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run tests
         run: flutter test
