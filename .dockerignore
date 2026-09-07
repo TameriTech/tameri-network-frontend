@@ -1,0 +1,30 @@
+# Build artifacts
+build/
+.dart_tool/
+.packages
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Android
+*.apk
+*.aab
+*.keystore
+.gradle/
+local.properties
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+
+# Docker
+.dockerignore
+docker-compose.yml
+Dockerfile
+README.md

@@ -1,0 +1,32 @@
+# ============================================
+# Tameri Network - Docker Compose Configuration
+# ============================================
+
+services:
+  tameri-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tameri-network-dev
+    ports:
+      # Flutter web dev server
+      - "3000:3000"
+      # Dart DevTools
+      - "9100:9100"
+    volumes:
+      # Mount project source code for live editing
+      - .:/app
+      # Persist pub cache to avoid re-downloading packages
+      - pub-cache:/opt/flutter/.pub-cache
+      # Persist Gradle cache for faster Android builds
+      - gradle-cache:/root/.gradle
+    stdin_open: true
+    tty: true
+    environment:
+      - CHROME_EXECUTABLE=/usr/bin/google-chrome
+    # Keep container running
+    command: bash
+
+volumes:
+  pub-cache:
+  gradle-cache:
