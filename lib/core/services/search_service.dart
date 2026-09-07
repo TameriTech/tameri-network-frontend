@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:dio/dio.dart';
 import '../network/api_client.dart';
 import '../network/api_constants.dart';
+import '../utils/app_logger.dart';
 
 class SearchService {
   final ApiClient _apiClient = ApiClient();
@@ -38,7 +39,7 @@ class SearchService {
       }
       return [];
     } catch (e) {
-      print('Error fetching nearby orphanages: $e');
+      AppLog.e('fetching nearby orphanages', e);
       return [];
     }
   }
@@ -69,7 +70,7 @@ class SearchService {
       }
       return {};
     } catch (e) {
-      print('Error fetching route from OSRM: $e');
+      AppLog.e('fetching route from OSRM', e);
       return {};
     }
   }
@@ -106,7 +107,7 @@ class SearchService {
       }
       return [];
     } catch (e) {
-      print('Error performing search: $e');
+      AppLog.e('performing search', e);
       return [];
     }
   }
@@ -123,7 +124,7 @@ class SearchService {
       }
       return [];
     } catch (e) {
-      print('Error getting search history: $e');
+      AppLog.e('getting search history', e);
       return [];
     }
   }
@@ -137,7 +138,7 @@ class SearchService {
         options: Options(headers: {'x-profile-id': profileId}),
       );
     } catch (e) {
-      print('Error adding search history: $e');
+      AppLog.e('adding search history', e);
     }
   }
 
@@ -149,7 +150,7 @@ class SearchService {
         options: Options(headers: {'x-profile-id': profileId}),
       );
     } catch (e) {
-      print('Error clearing search history: $e');
+      AppLog.e('clearing search history', e);
     }
   }
 
@@ -164,7 +165,7 @@ class SearchService {
       }
       return [];
     } catch (e) {
-      print('Error getting orphanage needs: $e');
+      AppLog.e('getting orphanage needs', e);
       return [];
     }
   }

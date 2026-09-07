@@ -1,113 +1,100 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+
+import '../network/api_client.dart';
 import '../network/api_constants.dart';
-import '../storage/secure_storage.dart';
+import '../network/current_user.dart';
+import '../utils/app_logger.dart';
 
 class NotificationService {
-  Future<Map<String, String>> _getHeaders() async {
-    final token = await SecureStorage.getToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
+  final Dio _dio = ApiClient().dio;
 
   Future<List<Map<String, dynamic>>> getNotifications({int skip = 0, int limit = 20}) async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return [];
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.getNotifications(profileId, skip: skip, limit: limit)}');
-      final response = await http.get(url, headers: await _getHeaders());
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data);
-      } else {
-        print('Error fetching notifications: ${response.body}');
-        return [];
-      }
+      final response = await _dio.get(
+        ApiConstants.getNotifications(profileId, skip: skip, limit: limit),
+      );
+      final data = response.data;
+      return data is List ? List<Map<String, dynamic>>.from(data) : <Map<String, dynamic>>[];
     } catch (e) {
-      print('Exception fetching notifications: $e');
+      AppLog.e('fetching notifications', e);
       return [];
     }
   }
 
   Future<int> getUnreadCount() async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return 0;
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.getUnreadNotificationCount(profileId)}');
-      final response = await http.get(url, headers: await _getHeaders());
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['unread_count'] ?? 0;
+      final response = await _dio.get(ApiConstants.getUnreadNotificationCount(profileId));
+      final data = response.data;
+      if (data is Map && data['unread_count'] is num) {
+        return (data['unread_count'] as num).toInt();
       }
       return 0;
     } catch (e) {
-      print('Exception fetching unread count: $e');
+      AppLog.e('fetching unread count', e);
       return 0;
     }
   }
 
   Future<bool> markAllAsRead() async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return false;
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.markAllNotificationsRead(profileId)}');
-      final response = await http.post(url, headers: await _getHeaders());
-
+      final response = await _dio.post(ApiConstants.markAllNotificationsRead(profileId));
       return response.statusCode == 200;
     } catch (e) {
-      print('Exception marking all as read: $e');
+      AppLog.e('marking all notifications read', e);
       return false;
     }
   }
 
   Future<bool> markAsRead(String notificationId) async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return false;
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.markNotificationRead(notificationId, profileId)}');
-      final response = await http.patch(url, headers: await _getHeaders());
-
+      final response = await _dio.patch(
+        ApiConstants.markNotificationRead(notificationId, profileId),
+      );
       return response.statusCode == 200;
     } catch (e) {
-      print('Exception marking as read: $e');
+      AppLog.e('marking notification read', e);
       return false;
     }
   }
 
   Future<bool> archiveNotification(String notificationId) async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return false;
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.archiveNotification(notificationId, profileId)}');
-      final response = await http.put(url, headers: await _getHeaders());
-
+      final response = await _dio.put(
+        ApiConstants.archiveNotification(notificationId, profileId),
+      );
       return response.statusCode == 200;
     } catch (e) {
-      print('Exception archiving notification: $e');
+      AppLog.e('archiving notification', e);
       return false;
     }
   }
 
   Future<bool> deleteNotification(String notificationId) async {
     try {
-      final profileId = await SecureStorage.getProfileId();
+      final profileId = await CurrentUser.id();
       if (profileId == null) return false;
 
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.deleteNotification(notificationId, profileId)}');
-      final response = await http.delete(url, headers: await _getHeaders());
-
-      return response.statusCode == 204;
+      final response = await _dio.delete(
+        ApiConstants.deleteNotification(notificationId, profileId),
+      );
+      return response.statusCode == 204 || response.statusCode == 200;
     } catch (e) {
-      print('Exception deleting notification: $e');
+      AppLog.e('deleting notification', e);
       return false;
     }
   }

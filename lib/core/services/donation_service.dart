@@ -1,32 +1,20 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
+
+import '../network/api_client.dart';
 import '../network/api_constants.dart';
-import '../storage/secure_storage.dart';
+import '../utils/app_logger.dart';
 
 class DonationService {
-  Future<Map<String, String>> _getHeaders() async {
-    final token = await SecureStorage.getToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
+  final Dio _dio = ApiClient().dio;
 
   /// Get the full catalog of gifts/needs
   Future<List<Map<String, dynamic>>> getGiftCatalog() async {
     try {
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.getGiftCatalog}');
-      final response = await http.get(url, headers: await _getHeaders());
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data);
-      } else {
-        print('Error fetching gift catalog: ${response.body}');
-        return [];
-      }
+      final response = await _dio.get(ApiConstants.getGiftCatalog);
+      final data = response.data;
+      return data is List ? List<Map<String, dynamic>>.from(data) : <Map<String, dynamic>>[];
     } catch (e) {
-      print('Exception fetching gift catalog: $e');
+      AppLog.e('fetching gift catalog', e);
       return [];
     }
   }
@@ -40,28 +28,19 @@ class DonationService {
     String? postId,
   }) async {
     try {
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.sendGift}?sender_profile_id=$senderProfileId');
-      final body = {
-        'receiver_profile_id': receiverProfileId,
-        'gift_id': giftId,
-        'quantity': quantity,
-        if (postId != null) 'post_id': postId,
-      };
-
-      final response = await http.post(
-        url,
-        headers: await _getHeaders(),
-        body: jsonEncode(body),
+      final response = await _dio.post(
+        ApiConstants.sendGift,
+        queryParameters: {'sender_profile_id': senderProfileId},
+        data: {
+          'receiver_profile_id': receiverProfileId,
+          'gift_id': giftId,
+          'quantity': quantity,
+          if (postId != null) 'post_id': postId,
+        },
       );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      } else {
-        print('Error sending gift: ${response.body}');
-        return false;
-      }
+      return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      print('Exception sending gift: $e');
+      AppLog.e('sending gift', e);
       return false;
     }
   }
@@ -69,17 +48,11 @@ class DonationService {
   /// Get wallet balance for a profile
   Future<Map<String, dynamic>?> getWalletBalance(String profileId) async {
     try {
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.getWalletBalance(profileId)}');
-      final response = await http.get(url, headers: await _getHeaders());
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      } else {
-        print('Error fetching wallet balance: ${response.body}');
-        return null;
-      }
+      final response = await _dio.get(ApiConstants.getWalletBalance(profileId));
+      final data = response.data;
+      return data is Map<String, dynamic> ? data : null;
     } catch (e) {
-      print('Exception fetching wallet balance: $e');
+      AppLog.e('fetching wallet balance', e);
       return null;
     }
   }
@@ -87,26 +60,16 @@ class DonationService {
   /// Buy stars for a profile
   Future<bool> buyStars(String profileId, double amountUsd, String paymentToken) async {
     try {
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.buyStars(profileId)}');
-      final body = {
-        'amount_usd': amountUsd,
-        'payment_token': paymentToken,
-      };
-
-      final response = await http.post(
-        url,
-        headers: await _getHeaders(),
-        body: jsonEncode(body),
+      final response = await _dio.post(
+        ApiConstants.buyStars(profileId),
+        data: {
+          'amount_usd': amountUsd,
+          'payment_token': paymentToken,
+        },
       );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        return true;
-      } else {
-        print('Error buying stars: ${response.body}');
-        return false;
-      }
+      return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      print('Exception buying stars: $e');
+      AppLog.e('buying stars', e);
       return false;
     }
   }
@@ -114,17 +77,14 @@ class DonationService {
   /// Get transaction history
   Future<Map<String, dynamic>?> getTransactionHistory(String profileId, {int page = 1, int limit = 20}) async {
     try {
-      final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.getTransactionHistory(profileId)}?page=$page&limit=$limit');
-      final response = await http.get(url, headers: await _getHeaders());
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      } else {
-        print('Error fetching transaction history: ${response.body}');
-        return null;
-      }
+      final response = await _dio.get(
+        ApiConstants.getTransactionHistory(profileId),
+        queryParameters: {'page': page, 'limit': limit},
+      );
+      final data = response.data;
+      return data is Map<String, dynamic> ? data : null;
     } catch (e) {
-      print('Exception fetching transaction history: $e');
+      AppLog.e('fetching transaction history', e);
       return null;
     }
   }

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+
 import '../storage/secure_storage.dart';
+import '../utils/app_logger.dart';
 import 'api_constants.dart';
 import '../services/websocket_service.dart';
 
@@ -8,7 +11,13 @@ class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
 
-  late Dio dio;
+  late final Dio dio;
+
+  /// Single-flight guard: while one token refresh is running, every other
+  /// request that hits 401 waits on this instead of firing its own
+  /// `/auth/refresh` (which, with refresh-token rotation, would invalidate the
+  /// token the others are using and log everyone out).
+  Completer<void>? _refreshLock;
 
   ApiClient._internal() {
     dio = Dio(
@@ -23,81 +32,101 @@ class ApiClient {
       ),
     );
 
-    // Add interceptors
-    dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) async {
-        // Automatically inject the JWT token if available
-        final token = await SecureStorage.getToken();
-        if (token != null) {
-          options.headers['Authorization'] = 'Bearer $token';
-        }
-        
-        if (kDebugMode) {
-          print('🚀 [API REQ] ${options.method} ${options.uri}');
-          if (options.data != null) print('Data: ${options.data}');
-        }
-        
-        return handler.next(options);
-      },
-      onResponse: (response, handler) {
-        if (kDebugMode) {
-          print('✅ [API RES] ${response.statusCode} ${response.requestOptions.path}');
-        }
-        return handler.next(response);
-      },
-      onError: (DioException e, handler) async {
-        if (kDebugMode) {
-          print('❌ [API ERR] ${e.response?.statusCode} ${e.requestOptions.path}');
-          print('Error Data: ${e.response?.data}');
-        }
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          final token = await SecureStorage.getToken();
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+          AppLog.d('[API REQ] ${options.method} ${options.uri.path}');
+          handler.next(options);
+        },
+        onResponse: (response, handler) {
+          AppLog.d('[API RES] ${response.statusCode} ${response.requestOptions.path}');
+          handler.next(response);
+        },
+        onError: (DioException e, handler) async {
+          final status = e.response?.statusCode;
+          AppLog.w('[API ERR] $status ${e.requestOptions.path}');
 
-        // Handle 401 Unauthorized globally (Token expired)
-        if (e.response?.statusCode == 401) {
-          // If the failed request was already a refresh attempt, log out
-          if (e.requestOptions.path.contains('/auth/refresh')) {
-            WebSocketService().disconnect();
-            await SecureStorage.clearAll();
+          final path = e.requestOptions.path;
+          final isAuthCall =
+              path.contains('/auth/refresh') || path.contains('/auth/login');
+          final alreadyRetried = e.requestOptions.extra['__retried__'] == true;
+
+          if (status != 401 || isAuthCall || alreadyRetried) {
             return handler.next(e);
           }
 
           try {
-            final refreshToken = await SecureStorage.getRefreshToken();
-            if (refreshToken != null) {
-              // Create a new temporary dio instance to refresh token
-              final refreshDio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl));
-              final refreshResponse = await refreshDio.post(
-                '/auth/refresh',
-                data: {'refresh_token': refreshToken},
-              );
-
-              if (refreshResponse.statusCode == 200) {
-                final newAccessToken = refreshResponse.data['access_token'];
-                final newRefreshToken = refreshResponse.data['refresh_token'];
-                
-                await SecureStorage.saveToken(newAccessToken);
-                if (newRefreshToken != null) {
-                  await SecureStorage.saveRefreshToken(newRefreshToken);
-                }
-
-                // Retry the original request with new token
-                final options = e.requestOptions;
-                options.headers['Authorization'] = 'Bearer $newAccessToken';
-                final retryResponse = await dio.fetch(options);
-                return handler.resolve(retryResponse);
-              }
-            }
-          } catch (refreshError) {
-            if (kDebugMode) print('❌ [REFRESH ERR] $refreshError');
-            WebSocketService().disconnect();
-            await SecureStorage.clearAll();
+            await _ensureRefreshed();
+          } catch (_) {
+            await _forceLogout();
+            return handler.next(e);
           }
-          
-          WebSocketService().disconnect();
-          await SecureStorage.clearAll();
-        }
 
-        return handler.next(e);
-      },
-    ));
+          // Refresh succeeded - replay the original request exactly once.
+          try {
+            final newToken = await SecureStorage.getToken();
+            final opts = e.requestOptions
+              ..headers['Authorization'] = 'Bearer $newToken'
+              ..extra['__retried__'] = true;
+            final retryResponse = await dio.fetch(opts);
+            return handler.resolve(retryResponse);
+          } catch (retryErr) {
+            return handler.next(retryErr is DioException ? retryErr : e);
+          }
+        },
+      ),
+    );
+  }
+
+  /// Refresh the access token once, coalescing concurrent callers.
+  Future<void> _ensureRefreshed() {
+    final existing = _refreshLock;
+    if (existing != null) return existing.future;
+
+    final lock = Completer<void>();
+    _refreshLock = lock;
+
+    _doRefresh()
+        .then((_) => lock.complete())
+        .catchError((Object err) => lock.completeError(err))
+        .whenComplete(() => _refreshLock = null);
+
+    return lock.future;
+  }
+
+  Future<void> _doRefresh() async {
+    final refreshToken = await SecureStorage.getRefreshToken();
+    if (refreshToken == null) {
+      throw StateError('no refresh token stored');
+    }
+
+    // Bare Dio instance so this call bypasses the interceptor.
+    final bare = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl));
+    final res = await bare.post(
+      '/auth/refresh',
+      data: {'refresh_token': refreshToken},
+    );
+
+    final newAccess = res.data['access_token'];
+    final newRefresh = res.data['refresh_token'];
+    if (newAccess == null) {
+      throw StateError('refresh response missing access_token');
+    }
+
+    await SecureStorage.saveToken(newAccess);
+    if (newRefresh != null) {
+      await SecureStorage.saveRefreshToken(newRefresh);
+    }
+    AppLog.d('[API] access token refreshed');
+  }
+
+  Future<void> _forceLogout() async {
+    AppLog.w('[API] token refresh failed - signing out');
+    WebSocketService().disconnect();
+    await SecureStorage.clearAll();
   }
 }
