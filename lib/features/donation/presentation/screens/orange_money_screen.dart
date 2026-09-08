@@ -8,7 +8,14 @@ import '../../../../core/widgets/universal_app_bar_actions.dart';
 
 class OrangeMoneyScreen extends StatelessWidget {
   final String? paymentLogo;
-  const OrangeMoneyScreen({super.key, this.paymentLogo});
+  final double amountUsd;
+  final int stars;
+  const OrangeMoneyScreen({
+    super.key,
+    this.paymentLogo,
+    this.amountUsd = 5.0,
+    this.stars = 500,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -94,25 +101,17 @@ class OrangeMoneyScreen extends StatelessWidget {
                   const SizedBox(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Black star', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                      Text('\$ 250', style: TextStyle(fontSize: 14, color: Colors.black87)),
+                    children: [
+                      const Text('Stars', style: TextStyle(fontSize: 14, color: Colors.black87)),
+                      Text('$stars', style: const TextStyle(fontSize: 14, color: Colors.black87)),
                     ],
                   ),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Quantity', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                      Text('50', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
-                      Text('\$ 12 500', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
+                    children: [
+                      const Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
+                      Text('\$${amountUsd.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
                     ],
                   ),
                 ],
@@ -129,10 +128,10 @@ class OrangeMoneyScreen extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (context) => LoadingScreen(
                         isDonation: false,
-                        amount: '\$ 250',
+                        amount: '\$${amountUsd.toStringAsFixed(2)}',
                         transactionType: 'Reload',
                         paymentLogo: paymentLogo,
-                        amountUsd: 250.0,
+                        amountUsd: amountUsd,
                         paymentToken: 'tok_om_mock',
                       ),
                     ),

@@ -198,7 +198,7 @@ class _WalletScreenState extends State<WalletScreen> {
           onTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (context) => const PaymentMethodScreen()),
+              MaterialPageRoute(builder: (context) => PaymentMethodScreen()),
             ).then((_) => _loadWalletData());
           },
         ),

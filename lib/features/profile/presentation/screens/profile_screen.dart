@@ -722,19 +722,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
               radius: radius,
               backgroundImage: imageProvider,
             ),
-            Positioned(
-              right: 4,
-              bottom: 4,
-              child: Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: Colors.green, // Always green for now to indicate "online"
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+            // Online indicator - only shown to signed-in viewers.
+            if (_currentUserId != null)
+              Positioned(
+                right: 4,
+                bottom: 4,
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
                 ),
               ),
-            ),
         ],
       ),
     ));
@@ -818,7 +820,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildStatItem(_formatCount(_profile?.followersCount ?? 0), 'Visitors'),
             ]
           : [
-              _buildStatItem(_formatCount(_profile?.followingCount ?? 0), 'Following'),
+              _buildStatItem(_formatCount(_profile?.followersCount ?? 0), 'Followers'),
               _buildStatItem(_formatCount(_profile?.postsCount ?? 0), 'Posts'),
               _buildStatItem(_formatCount(_profile?.donationsGivenCount ?? 0), 'Donations'),
             ],

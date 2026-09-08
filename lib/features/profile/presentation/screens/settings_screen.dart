@@ -74,7 +74,7 @@ class SettingsScreen extends StatelessWidget {
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const PaymentMethodScreen()),
+                MaterialPageRoute(builder: (context) => PaymentMethodScreen()),
               );
             },
           ),

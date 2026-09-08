@@ -6,7 +6,9 @@ import '../../../messages/presentation/screens/messages_screen.dart';
 import '../../../../core/widgets/universal_app_bar_actions.dart';
 
 class StripeScreen extends StatelessWidget {
-  const StripeScreen({super.key});
+  final double amountUsd;
+  final int stars;
+  const StripeScreen({super.key, this.amountUsd = 5.0, this.stars = 500});
 
   @override
   Widget build(BuildContext context) {
@@ -75,25 +77,17 @@ class StripeScreen extends StatelessWidget {
                   const SizedBox(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Black star', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                      Text('\$ 250', style: TextStyle(fontSize: 14, color: Colors.black87)),
+                    children: [
+                      const Text('Stars', style: TextStyle(fontSize: 14, color: Colors.black87)),
+                      Text('$stars', style: const TextStyle(fontSize: 14, color: Colors.black87)),
                     ],
                   ),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Quantity', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                      Text('50', style: TextStyle(fontSize: 14, color: Colors.black87)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
-                      Text('\$ 12 500', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
+                    children: [
+                      const Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
+                      Text('\$${amountUsd.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
                     ],
                   ),
                 ],
@@ -108,9 +102,11 @@ class StripeScreen extends StatelessWidget {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => const LoadingScreen(
+                      builder: (context) => LoadingScreen(
                         isDonation: false,
-                        amountUsd: 250.0,
+                        amount: '\$${amountUsd.toStringAsFixed(2)}',
+                        transactionType: 'Reload',
+                        amountUsd: amountUsd,
                         paymentToken: 'tok_stripe_mock',
                       ),
                     ),

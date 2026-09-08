@@ -82,7 +82,7 @@ class DonationsScreen extends StatelessWidget {
                   onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (context) => const PaymentMethodScreen()),
+                      MaterialPageRoute(builder: (context) => PaymentMethodScreen()),
                     );
                   },
                   style: ElevatedButton.styleFrom(
